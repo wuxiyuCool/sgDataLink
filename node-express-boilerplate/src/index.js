@@ -4,6 +4,7 @@ const config = require('./config/config');
 const logger = require('./config/logger');
 const mysql = require('./db/mysql');
 const dataQuery = require('./db/dataQuery');
+const sqlServer = require('./db/sqlServer');
 const { initMysql } = require('./db/init');
 const { seed } = require('./repositories');
 const datasourceRepository = require('./repositories/datasource.repository');
@@ -85,6 +86,7 @@ const closeMysqlPool = async () => {
   if (config.db.driver !== 'mysql') return false;
   try {
     await dataQuery.closeOraclePools();
+    await sqlServer.closeSqlServerPools();
     await mysql.closeMysqlPool();
     logger.info('MySQL pool closed');
     return true;

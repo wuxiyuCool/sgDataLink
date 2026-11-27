@@ -5,7 +5,7 @@ const Joi = require('joi');
  * 校验失败由 middlewares/validate.js 统一转成 400 + 业务码 40001。
  */
 
-const TYPES = ['oracle', 'mysql', 'postgresql'];
+const TYPES = ['oracle', 'mysql', 'postgresql', 'sqlserver'];
 const STATUSES = ['enabled', 'disabled'];
 
 const id = Joi.string().trim().max(64).required();

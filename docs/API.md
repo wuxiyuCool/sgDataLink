@@ -37,7 +37,7 @@
 
 | 枚举 | 取值 |
 |------|------|
-| 数据源类型 `type` | `oracle` \| `mysql` \| `postgresql` |
+| 数据源类型 `type` | `oracle` \| `mysql` \| `postgresql` \| `sqlserver`（SQL Server / inSQL） |
 | 同步模式 `syncMode` | `full`（全量）\| `incremental`（增量）\| `cdc`（数据管道实时同步） |
 | 任务状态 `lastStatus` | `idle` \| `running` \| `success` \| `failed` \| `stopped` |
 | 实例状态 `status` | `running` \| `success` \| `failed` \| `stopped` |
@@ -90,7 +90,8 @@
 }
 ```
 
-- 响应中 `password` 永远脱敏为 `"***"`；创建/编辑请求体携带明文，服务端仅存内存。
+- 响应中 `password` 永远脱敏为 `"***"`；创建/编辑请求体携带明文，服务端仅用于真实建连。
+- SQL Server / inSQL 统一使用 `type="sqlserver"`，前端展示名「SQL Server / inSQL」，默认端口 `1433`，`database` 填 inSQL 历史库名（如 `History`）；inSQL 内嵌 Microsoft SQL Server，使用标准 TDS 协议，不新增独立 `insql` 类型。表名可带 `dbo.` 等 schema 前缀。
 
 `POST /datasources/test` 请求体 = 数据源对象（不含 id 也可）；响应 `result`：
 
@@ -98,7 +99,7 @@
 { "success": true, "latencyMs": 42, "message": "mock 连接成功" }
 ```
 
-连通测试行为按存储驱动区分：`DB_DRIVER=mysql`（真实模式）时 mysql 类型走 mysql2 真实握手，oracle/postgresql 走真实 TCP 可达探测（账号校验二阶段接驱动后补全）；`DB_DRIVER=memory`（演示模式）时保留 mock 规则：`host` 以 `10.` 开头或名称含 `fail` 返回失败，否则成功。
+连通测试行为按存储驱动区分：`DB_DRIVER=mysql`（真实模式）时 mysql 类型走 mysql2 真实握手，sqlserver/inSQL 走 mssql 真实账号握手（`SELECT GETDATE()`），oracle/postgresql 走真实 TCP 可达探测（账号校验二阶段接驱动后补全）；`DB_DRIVER=memory`（演示模式）时保留 mock 规则：`host` 以 `10.` 开头或名称含 `fail` 返回失败，否则成功。
 
 ### 1.2 同步任务 `/tasks`
 
@@ -298,7 +299,8 @@ Offset 对象（增量点位 / 全量分片点位统一结构）：
   "datasourceTypes": [
     { "type": "oracle", "count": 1 },
     { "type": "mysql", "count": 2 },
-    { "type": "postgresql", "count": 0 }
+    { "type": "postgresql", "count": 0 },
+    { "type": "sqlserver", "count": 0 }
   ],
   "taskModeDistribution": [
     { "mode": "full", "count": 2 },
@@ -327,7 +329,7 @@ Offset 对象（增量点位 / 全量分片点位统一结构）：
 
 `dataApiCallStats`（数据服务监控大屏用）：`{ total, success, error, errorRate(0-100 一位小数), avgLatencyMs, todaySuccess, todayError, dayTrend: [{date, success, error}] }`（dayTrend 最近 7 天，按调用明细日志聚合）。
 - 大盘新增字段（前端单接口取数，不再逐模块轮询列表页）：
-  - `datasourceTypes`：按数据源 `type` 分组计数，`oracle|mysql|postgresql` 三类恒定输出（计数为 0 也给出）。
+  - `datasourceTypes`：按数据源 `type` 分组计数，`oracle|mysql|postgresql|sqlserver` 四类恒定输出（计数为 0 也给出）。
   - `taskModeDistribution`：`full|incremental` 取同步任务 `syncMode`，`cdc` 取数据管道总数，`dataflow` 取数据开发总数（四类恒定输出）。
   - `runningPipelines`：`status=running` 的管道数与其中最大 `lagMs`；无运行管道时 `maxLagMs` 为 `null`（区别于「延迟 0ms」）。
   - `topDataApis`：仅 `published`，按 `invokeCount` 降序前 5 条；`dataApiTotal` / `publishedDataApis` 为同一次查询算出的总量与已发布量（大盘 KPI 卡用，避免前端再打列表接口）。
@@ -522,14 +524,14 @@ Header: X-API-Key: dk-9f3a...   （authEnabled=true 时必需）
 
 - 成功：`{ "code": 0, "message": "success", "result": { "fields": ["ID","AMOUNT"], "rows": [[1, 99.5]], "total": 57, "page": 1, "size": 20 } }`
 - 错误：401 `{code:40101}` 未提供 API Key / 40102 无效 Key；403 `{code:40301}` IP 不在白名单；429 `{code:42901}` 超过限流 QPS；404 `{code:40404}` 未发布或路径不存在。
-- 数据来源按驱动模式：`DB_DRIVER=mysql`（真实模式）→ **按绑定数据源真实查询**（mysql 用 mysql2、oracle 用 oracledb thin 纯 JS 驱动，ROWNUM 分页兼容 11g+；表名/字段名走标识符白名单校验，queryParams 过滤值绑定传参防注入；查询失败返回 502 `{code:50003}` 并透传真实数据库错误如 ORA-00904）；`DB_DRIVER=memory`（演示模式）→ 按 tableName+fields 生成确定性伪随机行。两种模式均支持 `limit/page/size`，每次调用累加 invokeCount/延迟统计，限流用内存滑动窗口按 `rateLimitQps` 真实拦截。postgresql 真实查询二阶段接入。
+- 数据来源按驱动模式：`DB_DRIVER=mysql`（真实模式）→ **按绑定数据源真实查询**（mysql 用 mysql2；oracle 用 oracledb thin 纯 JS 驱动，ROWNUM 分页兼容 11g+；sqlserver/inSQL 用 mssql，方括号标识符 + OFFSET/FETCH 分页；表名/字段名走标识符白名单校验，queryParams 过滤值与自定义 SQL 参数全部绑定传参防注入；查询失败返回 502 `{code:50003}` 并透传真实数据库错误）；`DB_DRIVER=memory`（演示模式）→ 按 tableName+fields 生成确定性伪随机行。两种模式均支持 `limit/page/size`，每次调用累加 invokeCount/延迟统计，限流用内存滑动窗口按 `rateLimitQps` 真实拦截。postgresql 真实查询二阶段接入。
 
 #### 1.9.1 元数据浏览（配置期辅助）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/data-apis/meta/tables?datasourceId=xxx&keyword=` | 列出该数据源可查表（真实模式查 information_schema / ALL_TABLES，单次上限 5000 行；memory 模式返回内置演示表）。keyword 可选走 LIKE（Oracle 已显式 ESCAPE）；**前端约定**：切数据源时不带 keyword 拉全量，之后输入走本地内存过滤，不实时请求 |
-| GET | `/data-apis/meta/columns?datasourceId=xxx&tableName=yyy` | 列出表字段 |
+| GET | `/data-apis/meta/tables?datasourceId=xxx&keyword=` | 列出该数据源可查表（真实模式查 information_schema / ALL_TABLES，SQL Server 返回 `schema.table` 并排除系统 schema，单次上限 5000 行；memory 模式返回内置演示表）。keyword 可选走 LIKE（Oracle/SQL Server 已显式 ESCAPE）；**前端约定**：切数据源时不带 keyword 拉全量，之后输入走本地内存过滤，不实时请求 |
+| GET | `/data-apis/meta/columns?datasourceId=xxx&tableName=yyy` | 列出表字段；SQL Server 默认 schema 为 `dbo`，字段注释读取 `MS_Description` |
 
 响应 `result`：
 
@@ -986,7 +988,8 @@ POST /api/v1/engine/sql/exec
         DROP 还必须带 `allowDrop=true`，否则 40001（引擎无状态、判不出调用方意图，故把开关做成显式请求字段）；
         DELETE/UPDATE/GRANT/DROP USER、多表逗号、CASCADE/PURGE 尾巴、分号多语句拼接一律 40001；
         DROP 只服务「建模删除平台自己创建的表」，引用型表在 Node 侧就被挡（见 1.13 模型生命周期）；
-        标识符白名单与口令处理同第 5 节（凭据不进日志与回报）；type ∈ {mysql, oracle} 仅
+        标识符白名单与口令处理同第 5 节（凭据不进日志与回报）；type ∈ {mysql, oracle, sqlserver}；
+        SQL Server 的 DROP 表名支持 `[schema].[table]` 方括号写法。
 ```
 
 `POST /tasks/start` 请求体（Node 下发完整任务快照，引擎无状态依赖）：
@@ -1081,16 +1084,16 @@ data_api_call_day / alert_rule / alert_record + `databridge_id_seq` 取号表；
 
 - 演示种子（假数据源/任务/管道/画布/DataAPI/告警等）**仅 `DB_DRIVER=memory` 注入**；`DB_DRIVER=mysql` 启动为空库起步，接口返回的全部是用户真实配置与真实执行数据。`SEED_DEMO=true` 可显式覆盖（特殊调试用）。
 - 历史库中已注入的演示行用 `yarn db:cleanup`（`src/db/cleanup-demo.js`）按固定演示 ID 清单一次性清除，不碰用户数据。
-- 执行模式判定（Node 下发引擎快照时决定并写入 `mode` 字段）：`DB_DRIVER=mysql` 且源/目标类型均 ∈ {mysql, oracle} → `mode:"real"` 真实读写；否则 `mode:"simulate"` 模拟执行。模拟执行的实例会写一条 WARN 日志「本次为模拟执行」，前端任务/管道列表显示「模拟」Tag。
+- 执行模式判定（Node 下发引擎快照时决定并写入 `mode` 字段）：`DB_DRIVER=mysql` 且源/目标类型均 ∈ {mysql, oracle, sqlserver} → `mode:"real"` 真实读写；否则 `mode:"simulate"` 模拟执行。模拟执行的实例会写一条 WARN 日志「本次为模拟执行」，前端任务/管道列表显示「模拟」Tag。
 - 数据开发画布：**保存允许草稿态**（input/output 节点可暂缺 config.datasourceId/table），`run` 时才强制端点配置完整（40001）。
 
 ## 5. 引擎真实同步模式（start 快照 `mode:"real"`）
 
 真实模式下 Node 快照的 `source/target` 携带完整连接信息（含明文 password，仅内网进程间传输、引擎不落日志），并附 `table`、`fieldMappings`、`incrementalColumn`（增量）、`cdcPollColumn`/`pollIntervalSec`（管道轮询）：
 
-- **驱动**：mysql → `go-sql-driver/mysql`；oracle → `go-ora`（纯 Go，免 Instant Client）。
-- **full**：`COUNT(*)` 定总量 → 按主键/ROWNUM 分批读（批大小 `batchSize`）→ 事务批量写目标表。`writeMode`：`insert` 批插；`overwrite` 先清空目标表；`upsert` mysql `ON DUPLICATE KEY UPDATE`、oracle `MERGE INTO`（依赖 primaryKey 映射）。
+- **驱动**：mysql → `go-sql-driver/mysql`；oracle → `go-ora`（纯 Go，免 Instant Client）；sqlserver/inSQL → `go-mssqldb`（纯 Go TDS 驱动，兼容旧版 inSQL 的 `encrypt=disable`，仅应在可信内网使用）。
+- **full**：`COUNT(*)` 定总量 → 按主键稳定分批读（mysql `LIMIT/OFFSET`、oracle `ROWNUM`、sqlserver `OFFSET/FETCH`）→ 事务批量写目标表。`writeMode`：`insert` 批插；`overwrite` 先清空目标表；`upsert` mysql `ON DUPLICATE KEY UPDATE`、oracle/sqlserver `MERGE INTO`（依赖 primaryKey 映射；SQL Server 单语句参数数控制在 2000 以内）。
 - **incremental**：`WHERE incrCol > :offset ORDER BY incrCol` 循环拉批写入，位点=批内最大值，完成回报最终 `currentOffset`；起始位点取 Node 下发的 `offsetStart`（上次持久化值，可空）。
 - **cdc（管道）**：非日志挖掘——按 `cdcPollColumn` 每 `pollIntervalSec` 秒一轮增量拉取，无限运行直至 stop；changeRows=累计写入行数、qps=近一轮均值、lagMs=本轮处理耗时、位点持久化在实例内并随 report 回报 `cdcPosition`。
 - 真实模式进度/行数/日志全部来自真实执行；SQL 错误回报 `failed` + 数据库原始错误（截 500 字）。凭据仅在引擎进程内使用，不回报、不落日志。
-- `simulate` 模式行为与旧契约第 2 节完全一致（memory 驱动或端点类型不支持时使用）。
+- `simulate` 模式行为与旧契约第 2 节完全一致（memory 驱动或端点类型不支持时使用）。`DB_DRIVER=mysql` 且源/目标类型 ∈ {mysql, oracle, sqlserver} 时自动进入真实模式；SQL Server/inSQL 当前 CDC 实现同样是按 `cdcPollColumn` 轮询增量列，不依赖 SQL Server 原生 CDC/log reader。

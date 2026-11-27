@@ -67,12 +67,14 @@ export const DATASOURCE_TYPE_OPTIONS: SelectOption[] = [
   { label: 'Oracle', value: 'oracle' },
   { label: 'MySQL', value: 'mysql' },
   { label: 'PostgreSQL', value: 'postgresql' },
+  { label: 'SQL Server / inSQL', value: 'sqlserver' },
 ]
 
 export const DATASOURCE_TYPE_LABELS: Record<DatasourceType, string> = {
   oracle: 'Oracle',
   mysql: 'MySQL',
   postgresql: 'PostgreSQL',
+  sqlserver: 'SQL Server / inSQL',
 }
 
 /** 各类型的默认端口，新增时联动填充 */
@@ -80,12 +82,14 @@ export const DATASOURCE_DEFAULT_PORT: Record<DatasourceType, number> = {
   oracle: 1521,
   mysql: 3306,
   postgresql: 5432,
+  sqlserver: 1433,
 }
 
 export const DATASOURCE_TYPE_TAG_COLORS: Record<DatasourceType, string> = {
   oracle: 'red',
   mysql: 'blue',
   postgresql: 'green',
+  sqlserver: 'purple',
 }
 
 export const DATASOURCE_STATUS_OPTIONS: SelectOption[] = [

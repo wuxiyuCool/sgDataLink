@@ -67,7 +67,7 @@ const previewModel = async (model, { size = 20 } = {}) => {
 /** 白名单语句序列执行（M4 物化）：走 engine /sql/exec 同步模式 */
 const runExec = async (ds, statements, opts = {}) => {
   if (ds.status === 'disabled') throw paramInvalid(`数据源已禁用: ${ds.id}`);
-  if (!['mysql', 'oracle'].includes(ds.type)) throw paramInvalid(`执行暂支持 mysql/oracle，当前: ${ds.type}`);
+  if (!['mysql', 'oracle', 'sqlserver'].includes(ds.type)) throw paramInvalid(`执行暂支持 mysql/oracle/sqlserver，当前: ${ds.type}`);
   try {
     return await engineClient.sqlExec(endpointOf(ds), statements, opts);
   } catch (err) {

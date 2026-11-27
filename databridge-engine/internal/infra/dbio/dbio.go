@@ -3,15 +3,15 @@
 // 与 internal/infra/reader、internal/infra/writer 里的 mock 实现不同，本包面向真实数据库：
 //
 //	Connector  打开/关闭源库与目标库两个 *sql.DB 连接池（mysql -> go-sql-driver/mysql，
-//	           oracle -> go-ora/v2，注册名 oracle，纯 Go 免 Instant Client）
+//	           oracle -> go-ora/v2，sqlserver -> go-mssqldb，均为纯 Go 驱动）
 //	Reader     源库读取：Count / CountAfter / FetchBatch（返回 []map[string]any + 列序）
 //	Writer     目标库写入：EnsureWritable（overwrite 先清表）/ WriteBatch（insert / upsert）
 //
 // 方言差异（引用符、分页语句、批插语法、清空语句、元数据视图）全部收敛在
-// mysqlDialect / oracleDialect 两个未导出实现里，上层只见 dialect 接口。
+// mysqlDialect / oracleDialect / sqlServerDialect 三个未导出实现里，上层只见 dialect 接口。
 //
 // 安全红线（契约第 5 节）：
-//   - 标识符一律走方言转义（mysql 反引号、oracle 双引号），且优先用数据字典里的真实大小写；
+//   - 标识符一律走方言转义（mysql 反引号、oracle 双引号、sqlserver 方括号），且优先用数据字典里的真实大小写；
 //   - 值一律走绑定参数，绝不把字面量拼进 SQL 文本；
 //   - Endpoint 携带明文密码，只用于建连，不进日志、不进回报（见 Endpoint.Label 与 redact）。
 package dbio
@@ -36,10 +36,11 @@ func wrapCtx(err error) error {
 	return nil
 }
 
-// 支持的真实库类型（契约第 5 节：mysql / oracle；postgresql 留待后续）。
+// 支持的真实库类型（契约第 5 节；postgresql 留待后续）。
 const (
-	TypeMySQL  = "mysql"
-	TypeOracle = "oracle"
+	TypeMySQL     = "mysql"
+	TypeOracle    = "oracle"
+	TypeSQLServer = "sqlserver"
 )
 
 // 冲突策略（契约第 0 节 writeMode 枚举）。
@@ -52,10 +53,10 @@ const (
 // Endpoint 一个真实库端点的连接信息 + 表名。
 // Password 为明文（仅内网进程间传输），除建连外不参与任何日志/回报/错误消息。
 type Endpoint struct {
-	Type     string // mysql | oracle
+	Type     string // mysql | oracle | sqlserver
 	Host     string
 	Port     int
-	Database string // mysql: 库名；oracle: service name（或 SID）
+	Database string // mysql/sqlserver: 库名；oracle: service name（或 SID）
 	Username string
 	Password string
 	Table    string // 表名，可用 "schema.table" 限定
@@ -69,9 +70,9 @@ func (e Endpoint) DBType() string {
 // Validate 校验真实模式所需的最小字段集。
 func (e Endpoint) Validate() error {
 	switch e.DBType() {
-	case TypeMySQL, TypeOracle:
+	case TypeMySQL, TypeOracle, TypeSQLServer:
 	default:
-		return fmt.Errorf("dbio: 不支持的数据库类型 %q（真实模式支持 mysql / oracle）", e.Type)
+		return fmt.Errorf("dbio: 不支持的数据库类型 %q（真实模式支持 mysql / oracle / sqlserver）", e.Type)
 	}
 	if strings.TrimSpace(e.Host) == "" {
 		return fmt.Errorf("dbio: %s.host 必填", e.DBType())
@@ -91,6 +92,9 @@ func (e Endpoint) Validate() error {
 	if e.DBType() == TypeOracle && strings.TrimSpace(e.Database) == "" {
 		return fmt.Errorf("dbio: oracle.database（service name 或 SID）必填")
 	}
+	if e.DBType() == TypeSQLServer && strings.TrimSpace(e.Database) == "" {
+		return fmt.Errorf("dbio: sqlserver.database（库名）必填")
+	}
 	return nil
 }
 
@@ -98,9 +102,9 @@ func (e Endpoint) Validate() error {
 // （SQL 文本自带表引用，端点只描述连接）。
 func (e Endpoint) ValidateConnect() error {
 	switch e.DBType() {
-	case TypeMySQL, TypeOracle:
+	case TypeMySQL, TypeOracle, TypeSQLServer:
 	default:
-		return fmt.Errorf("dbio: 不支持的数据库类型 %q（SQL 接口支持 mysql / oracle）", e.Type)
+		return fmt.Errorf("dbio: 不支持的数据库类型 %q（SQL 接口支持 mysql / oracle / sqlserver）", e.Type)
 	}
 	if strings.TrimSpace(e.Host) == "" {
 		return fmt.Errorf("dbio: %s.host 必填", e.DBType())
@@ -131,6 +135,9 @@ func (e Endpoint) Label() string {
 func (e Endpoint) defaultSchema() string {
 	if e.DBType() == TypeOracle {
 		return strings.ToUpper(strings.TrimSpace(e.Username))
+	}
+	if e.DBType() == TypeSQLServer {
+		return "dbo"
 	}
 	return strings.TrimSpace(e.Database)
 }

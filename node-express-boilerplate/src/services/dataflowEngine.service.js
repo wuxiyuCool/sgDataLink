@@ -191,11 +191,26 @@ const writeOutput = async (node, rows) => {
   columns.forEach((c) => {
     if (!/^[A-Za-z0-9_\u4e00-\u9fa5]+$/.test(String(c))) throw paramInvalid(`${label} 上游列名含非法字符: ${String(c).slice(0, 40)}`);
   });
-  const oracle = String(ds.type).toLowerCase() === 'oracle';
-  const quoted = oracle ? columns.map((c) => c.toUpperCase()).join(', ') : columns.map((c) => '`' + c + '`').join(', ');
-  const tableRef = oracle ? table.toUpperCase() : '`' + table + '`';
+  const type = String(ds.type).toLowerCase();
+  const oracle = type === 'oracle';
+  const sqlserver = type === 'sqlserver';
+  let quoted;
+  let tableRef;
+  if (oracle) {
+    quoted = columns.map((c) => c.toUpperCase()).join(', ');
+    tableRef = table.toUpperCase();
+  } else if (sqlserver) {
+    quoted = columns.map((c) => `[${c}]`).join(', ');
+    tableRef = table
+      .split('.')
+      .map((part) => `[${part}]`)
+      .join('.');
+  } else {
+    quoted = columns.map((c) => '`' + c + '`').join(', ');
+    tableRef = '`' + table + '`';
+  }
   const statements = [];
-  if ((cfg.writeMode || 'insert') === 'overwrite') statements.push(oracle ? `TRUNCATE TABLE ${tableRef}` : `TRUNCATE TABLE ${tableRef}`);
+  if ((cfg.writeMode || 'insert') === 'overwrite') statements.push(`TRUNCATE TABLE ${tableRef}`);
   if (oracle) {
     rows.forEach((row) => {
       statements.push(`INSERT INTO ${tableRef} (${quoted}) VALUES (${columns.map((c) => sqlValue(row[c])).join(', ')})`);

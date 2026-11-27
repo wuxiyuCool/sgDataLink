@@ -219,7 +219,7 @@ const getModel = async (id) => {
 
 /**
  * POST /metric-models
- * createType=reference：可传 columns 手工给；缺省时对 mysql/oracle 数据源真实拉列 + 角色识别。
+ * createType=reference：可传 columns 手工给；缺省时对 mysql/oracle/sqlserver 数据源真实拉列 + 角色识别。
  * createType=ddl：必须带 columns；只登记 + 生成 DDL 留档，物理建表由指标任务/引擎接口执行（M3/M4）。
  */
 const createModel = async (data, operator = '') => {
@@ -244,7 +244,7 @@ const createModel = async (data, operator = '') => {
   let warnings = [];
   if (!columns) {
     if (createType === 'ddl') throw paramInvalid('ddl 模式必须提供 columns');
-    if (['mysql', 'oracle'].includes(ds.type)) {
+    if (['mysql', 'oracle', 'sqlserver'].includes(ds.type)) {
       const raw = await dataQuery.listColumns(ds, tableName);
       columns = assertColumns(raw.map(guessColumn), ds.type);
     } else {

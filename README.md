@@ -105,7 +105,7 @@ Node 管理后端支持双驱动（仓储门面按 `DB_DRIVER` 选择实现，se
 
 ### 执行层开关（真实同步 ↔ 模拟，引擎 mode）
 
-`DB_DRIVER=mysql` 且源/目标类型 ∈ {mysql, oracle} 时，任务/管道/数据开发自动走**真实数据库读写**（Go 引擎 `mode:"real"`，go-ora 纯 Go 驱动免装 Oracle 客户端）：全量分批拷贝、增量位点推进、管道按轮询列定时拉取；实例带 `execMode:"real"`。不满足条件（如 postgresql、管道未配轮询列、memory 模式）自动降级 `simulate` 并在实例日志中 WARN 标注，前端列表有「真实/模拟」Tag。详见 `databridge-engine/README.md` 与契约第 5 节。
+`DB_DRIVER=mysql` 且源/目标类型 ∈ {mysql, oracle, sqlserver} 时，任务/管道/数据开发自动走**真实数据库读写**（Go 引擎 `mode:"real"`，go-ora / go-mssqldb 纯 Go 驱动免装数据库客户端）：全量分批拷贝、增量位点推进、管道按轮询列定时拉取；SQL Server/inSQL 使用 `type:"sqlserver"`、默认端口 `1433`，支持真实握手、元数据、DataAPI 查询及 upsert。实例带 `execMode:"real"`。不满足条件（如 postgresql、管道未配轮询列、memory 模式）自动降级 `simulate` 并在实例日志中 WARN 标注，前端列表有「真实/模拟」Tag。详见 `databridge-engine/README.md` 与契约第 5 节。
 
 ## 3. 功能清单（Mock 行为，对标 FineDataLink 四大模块）
 

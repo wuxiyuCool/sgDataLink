@@ -58,6 +58,8 @@ func TestSQLExecValidate(t *testing.T) {
 		{"DROP 未开 allowDrop 拒绝", []string{"DROP TABLE t"}, false, "allowDrop"},
 		{"DROP TABLE 单表允许（v1.13）", []string{"DROP TABLE t"}, true, ""},
 		{"DROP TABLE IF EXISTS 反引号允许", []string{"DROP TABLE IF EXISTS `mdl_dwd_demo`"}, true, ""},
+		{"DROP TABLE IF EXISTS 方括号与 schema 允许", []string{"DROP TABLE IF EXISTS [dbo].[run_sqlserver_demo]"}, true, ""},
+		{"DROP TABLE 转义方括号表名允许", []string{"DROP TABLE [dbo].[run_sqlserver]]demo]"}, true, ""},
 		{"DROP TABLE 多表拒绝", []string{"DROP TABLE a, b"}, true, "白名单"},
 		{"DROP TABLE CASCADE 尾巴拒绝", []string{"DROP TABLE t CASCADE CONSTRAINTS"}, true, "白名单"},
 		{"DROP TABLE PURGE 拒绝", []string{"DROP TABLE t PURGE"}, true, "白名单"},
@@ -88,11 +90,27 @@ func TestSQLExecValidate(t *testing.T) {
 	}
 }
 
+func TestSQLServerEndpointGuard(t *testing.T) {
+	ep := EndpointDTO{ID: "ds-sqlserver", Type: "sqlserver", Host: "127.0.0.1", Port: 1433, Database: "History", Username: "sa", Password: "x"}
+	query := &SQLQueryRequest{Endpoint: ep, SQL: "SELECT TOP 10 * FROM dbo.T_HISTORY"}
+	if err := query.Validate(); err != nil {
+		t.Fatalf("sqlserver query endpoint must be accepted: %v", err)
+	}
+	exec := &SQLExecRequest{InstanceID: "mtr-sqlserver", Endpoint: ep, Statements: []string{"MERGE INTO dbo.T_HISTORY T USING (SELECT 1 AS ID) S ON (T.ID = S.ID) WHEN MATCHED THEN UPDATE SET T.ID = S.ID WHEN NOT MATCHED THEN INSERT (ID) VALUES (S.ID)"}}
+	if err := exec.Validate(); err != nil {
+		t.Fatalf("sqlserver MERGE endpoint must be accepted: %v", err)
+	}
+	query.Endpoint.Database = ""
+	if err := query.Validate(); err == nil || !strings.Contains(err.Error(), "database") {
+		t.Fatalf("sqlserver database must be required, got %v", err)
+	}
+}
+
 func TestSQLEndpointGuard(t *testing.T) {
 	ep := mysqlEndpoint()
 	ep.Type = "postgresql"
 	req := &SQLQueryRequest{Endpoint: ep, SQL: "SELECT 1"}
-	if err := req.Validate(); err == nil || !strings.Contains(err.Error(), "仅支持 mysql / oracle") {
+	if err := req.Validate(); err == nil || !strings.Contains(err.Error(), "仅支持 mysql / oracle / sqlserver") {
 		t.Fatalf("postgresql must be rejected, got %v", err)
 	}
 }

@@ -44,9 +44,12 @@ func NewSQLService(deps SQLDeps) SQLService {
 func sqlEndpoint(ep v1.EndpointDTO) dbio.Endpoint {
 	port := ep.Port
 	if port <= 0 {
-		if strings.EqualFold(strings.TrimSpace(ep.Type), "oracle") {
+		switch strings.ToLower(strings.TrimSpace(ep.Type)) {
+		case dbio.TypeOracle:
 			port = 1521
-		} else {
+		case dbio.TypeSQLServer:
+			port = 1433
+		default:
 			port = 3306
 		}
 	}

@@ -34,7 +34,10 @@
         <InputNumber v-model:value="formState.port" :min="1" :max="65535" style="width: 100%" />
       </FormItem>
       <FormItem label="数据库/服务名" name="database">
-        <Input v-model:value="formState.database" placeholder="Oracle 填服务名，如 ORCLPDB1" />
+        <Input
+          v-model:value="formState.database"
+          :placeholder="formState.type === 'oracle' ? 'Oracle 填服务名，如 ORCLPDB1' : formState.type === 'sqlserver' ? 'SQL Server / inSQL 填数据库名，如 History' : '填写数据库名'"
+        />
       </FormItem>
       <FormItem label="用户名" name="username">
         <Input v-model:value="formState.username" placeholder="连接用户名" />

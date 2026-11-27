@@ -83,7 +83,7 @@ func flatHead(text string) string {
 	return strings.ToUpper(strings.Join(strings.Fields(text), " "))
 }
 
-// Validate query 守卫：单语句且必须以 SELECT 开头；端点仅 mysql/oracle 且连接字段齐全。
+// Validate query 守卫：单语句且必须以 SELECT 开头；端点仅 mysql/oracle/sqlserver 且连接字段齐全。
 func (r *SQLQueryRequest) Validate() error {
 	sql, err := normalizeSQL(r.SQL)
 	if err != nil {
@@ -152,8 +152,8 @@ func (r *SQLExecRequest) Validate() error {
 	return nil
 }
 
-// dropTablePattern 单表 DROP（可带 IF EXISTS），表名允许 mysql 反引号 / oracle 双引号与 schema 前缀。
-var dropTablePattern = regexp.MustCompile(`(?i)^DROP\s+TABLE\s+(IF\s+EXISTS\s+)?[A-Za-z_` + "`" + `"][A-Za-z0-9_$` + "`" + `".]*$`)
+// dropTablePattern 单表 DROP（可带 IF EXISTS），表名允许 mysql 反引号 / oracle 双引号 / sqlserver 方括号与 schema 前缀。
+var dropTablePattern = regexp.MustCompile(`(?i)^DROP\s+TABLE\s+(IF\s+EXISTS\s+)?[A-Za-z_\[\]` + "`" + `"][A-Za-z0-9_$\.\[\]` + "`" + `"]*$`)
 
 // validateSQLConnEndpoint SQL 接口的端点最小必填集（与真实同步不同：不要求 table）。
 func validateSQLConnEndpoint(ep EndpointDTO) error {
@@ -167,8 +167,8 @@ func validateSQLConnEndpoint(ep EndpointDTO) error {
 		return errors.New("endpoint.database: 必填")
 	}
 	t := strings.ToLower(strings.TrimSpace(ep.Type))
-	if t != "mysql" && t != "oracle" {
-		return fmt.Errorf("endpoint.type: SQL 接口仅支持 mysql / oracle，当前为 %q", ep.Type)
+	if t != "mysql" && t != "oracle" && t != "sqlserver" {
+		return fmt.Errorf("endpoint.type: SQL 接口仅支持 mysql / oracle / sqlserver，当前为 %q", ep.Type)
 	}
 	return nil
 }

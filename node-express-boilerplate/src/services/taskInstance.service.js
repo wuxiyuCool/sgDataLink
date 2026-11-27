@@ -34,7 +34,7 @@ const RECENT_ALERT_LIMIT = 8;
 const RECENT_LOG_LIMIT = 15;
 
 /** datasourceTypes 固定输出的类型（计数为 0 也输出，前端不用再补键） */
-const DATASOURCE_TYPE_ORDER = ['oracle', 'mysql', 'postgresql'];
+const DATASOURCE_TYPE_ORDER = ['oracle', 'mysql', 'postgresql', 'sqlserver'];
 
 /** taskModeDistribution 固定输出的模式：任务 full/incremental + 管道算 cdc + 数据开发算 dataflow */
 const TASK_MODE_ORDER = ['full', 'incremental', 'cdc', 'dataflow'];
@@ -177,7 +177,7 @@ const groupCount = (list, keyOf, order = []) => {
   return keys.map((key) => ({ key, count: counts.get(key) || 0 }));
 };
 
-/** 数据源类型分布：[{ type, count }]，oracle/mysql/postgresql 恒定输出 */
+/** 数据源类型分布：[{ type, count }]，oracle/mysql/postgresql/sqlserver 恒定输出 */
 const buildDatasourceTypes = async () => {
   const list = await datasourceRepository.list();
   return groupCount(list, (item) => item.type, DATASOURCE_TYPE_ORDER).map(({ key, count }) => ({

@@ -4,12 +4,13 @@
  * 按数据源类型分发：
  *   mysql      → mysql2 一次性连接（dateStrings），LIMIT/OFFSET 分页
  *   oracle     → oracledb 6 thin（纯 JS，无需 Instant Client），ROWNUM 嵌套分页（兼容 11g+）
+ *   sqlserver  → mssql 连接池，OFFSET/FETCH 分页（兼容 SQL Server 2012+ / inSQL）
  *   postgresql → 尚未接驱动，抛明确错误（二阶段补）
  *
  * 三条能力：
  *   query()       builder 模式：按 tableName/fields 拼 SELECT（标识符白名单 + 值绑定）
  *   queryCustom() custom 模式：执行 customSql，先过 sqlGuard 只读校验，参数一律绑定
- *   listTables() / listColumns() 1.9.1 元数据浏览（information_schema / ALL_*，全绑定参数）
+ *   listTables() / listColumns() 1.9.1 元数据浏览（information_schema / ALL_* / sys.*，全绑定参数）
  *
  * 防注入：表名/字段名只允许标识符白名单（字母数字下划线$，可带 schema. 前缀）；
  * 值一律走绑定参数 —— custom 模式的 list 参数展开成逐个占位符（:x__0 / ?），
@@ -21,6 +22,7 @@ const oracledb = require('oracledb');
 const crypto = require('crypto');
 const config = require('../config/config');
 const guard = require('./sqlGuard');
+const sqlServer = require('./sqlServer');
 const { dataQueryFailed, paramInvalid } = require('../utils/bizError');
 
 oracledb.fetchAsString = [oracledb.DATE, oracledb.CLOB, oracledb.NUMBER];
@@ -138,6 +140,62 @@ const withMysqlTimeout = (task, ms, conn) => {
   return Promise.race([task, timeout]).finally(() => clearTimeout(timer));
 };
 
+const quoteSqlServerIdent = (name, what) => {
+  assertIdent(name, what);
+  return name
+    .split('.')
+    .map((part) => `[${part.replace(/]/g, ']]')}]`)
+    .join('.');
+};
+
+const bindSqlServer = (request, values = []) => {
+  values.forEach((value, index) => request.input(`p${index + 1}`, value));
+  return request;
+};
+
+const querySqlServer = async (ds, table, columns, filters, page, size) => {
+  const pool = await sqlServer.acquireSqlServerPool(ds);
+  const tableRef = quoteSqlServerIdent(table, '表名');
+  const colList = columns.map((name) => quoteSqlServerIdent(name, '字段名')).join(', ');
+  const whereSql = filters.length
+    ? ` WHERE ${filters.map((f, i) => `${quoteSqlServerIdent(f.column, '过滤字段')} = @f${i}`).join(' AND ')}`
+    : '';
+  const countRequest = pool.request();
+  filters.forEach((f, i) => countRequest.input(`f${i}`, f.value));
+  const countResult = await countRequest.query(`SELECT COUNT(*) AS total FROM ${tableRef}${whereSql}`);
+  const pageRequest = pool.request();
+  filters.forEach((f, i) => pageRequest.input(`f${i}`, f.value));
+  pageRequest.input('offset', (page - 1) * size).input('size', size);
+  const result = await pageRequest.query(
+    `SELECT ${colList} FROM ${tableRef}${whereSql} ORDER BY (SELECT NULL) OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY`
+  );
+  return {
+    fields: columns,
+    rows: result.recordset.map((row) => columns.map((name) => row[name])),
+    total: Number(countResult.recordset[0].total),
+  };
+};
+
+const customSqlServer = async (ds, bound, page, size, offset) => {
+  const pool = await sqlServer.acquireSqlServerPool(ds);
+  const countRequest = bindSqlServer(pool.request(), bound.sqlServerValues);
+  const countResult = await countRequest.query(`SELECT COUNT(*) AS total FROM (${bound.sqlServerSql}) dbr_cnt`);
+  const pageRequest = bindSqlServer(pool.request(), [...bound.sqlServerValues, offset, size]);
+  const result = await pageRequest.query(
+    `SELECT * FROM (${bound.sqlServerSql}) dbr_src ORDER BY (SELECT NULL) OFFSET @p${
+      bound.sqlServerValues.length + 1
+    } ROWS FETCH NEXT @p${bound.sqlServerValues.length + 2} ROWS ONLY`
+  );
+  const fields = Object.keys(result.recordset.columns || result.recordset[0] || {});
+  return {
+    fields,
+    rows: result.recordset.map((row) => fields.map((field) => row[field])),
+    total: Number(countResult.recordset[0].total),
+    page,
+    size,
+  };
+};
+
 /**
  * @param {Object} ds 数据源记录（含明文 password）
  * @param {Object} spec { tableName, fields: [{name,type}], filters: [{column, value}], page, size }
@@ -154,6 +212,7 @@ const query = async (ds, spec) => {
 
   if (ds.type === 'mysql') return queryMysql(ds, tableName, colList, whereSql, bindValues, page, size);
   if (ds.type === 'oracle') return queryOracle(ds, tableName, colList, filters, page, size);
+  if (ds.type === 'sqlserver') return querySqlServer(ds, tableName, cols, filters, page, size);
   throw dataQueryFailed(`暂不支持 ${ds.type} 类型的真实查询（postgresql 驱动二阶段接入），可先用 DB_DRIVER=memory 演示`);
 };
 
@@ -195,7 +254,7 @@ const queryOracle = async (ds, table, colList, filters, page, size) => {
 /**
  * custom 模式绑定准备（契约 1.9.2）：
  * list 参数按元素展开成逐个占位符（`:ids` → `:ids__0, :ids__1`），
- * mysql 侧再把 `:name` 按出现顺序换成 `?` 并给出绑定顺序；oracle 侧直接用命名绑定。
+ * mysql 侧把顺序占位符转成 `?`；oracle 侧使用命名绑定；sqlserver 侧使用 `@p1/@p2`。
  * 值只进 binds，永不进 SQL 文本。
  * @returns {{ oracleSql: string, oracleBinds: Object, positionalSql: string, positionalValues: any[] }}
  */
@@ -235,14 +294,22 @@ const prepareBindings = (sql, params = []) => {
     oracleBinds[name] = itemValues.get(name);
   });
   const positional = guard.toMysqlPositional(expandedSql);
+  const positionalValues = positional.order.map((name) => {
+    if (!itemValues.has(name)) throw paramInvalid(`SQL 占位符 :${name} 没有对应的参数值`);
+    return itemValues.get(name);
+  });
+  let parameter = 0;
+  const sqlServerSql = positional.sql.replace(/\?/g, () => {
+    parameter += 1;
+    return `@p${parameter}`;
+  });
   return {
     oracleSql,
     oracleBinds,
+    sqlServerSql,
+    sqlServerValues: positionalValues,
     positionalSql: positional.sql,
-    positionalValues: positional.order.map((name) => {
-      if (!itemValues.has(name)) throw paramInvalid(`SQL 占位符 :${name} 没有对应的参数值`);
-      return itemValues.get(name);
-    }),
+    positionalValues,
   };
 };
 
@@ -262,6 +329,7 @@ const queryCustom = async (ds, spec = {}) => {
 
   if (ds.type === 'mysql') return customMysql(ds, bound, safePage, safeSize, offset);
   if (ds.type === 'oracle') return customOracle(ds, bound, safePage, safeSize, offset);
+  if (ds.type === 'sqlserver') return customSqlServer(ds, bound, safePage, safeSize, offset);
   throw dataQueryFailed(`暂不支持 ${ds.type} 类型的真实查询（postgresql 驱动二阶段接入），可先用 DB_DRIVER=memory 演示`);
 };
 
@@ -373,6 +441,21 @@ const listTables = async (ds, keyword) => {
       await conn.close();
     }
   }
+  if (ds.type === 'sqlserver') {
+    const pool = await sqlServer.acquireSqlServerPool(ds);
+    const request = pool.request();
+    const hasKeyword = Boolean(keyword);
+    if (hasKeyword) request.input('keyword', likeParam(keyword));
+    const result = await request.query(`
+      SELECT TABLE_SCHEMA + '.' + TABLE_NAME AS name, CAST(CASE WHEN TABLE_TYPE = 'VIEW' THEN 'VIEW' ELSE NULL END AS NVARCHAR(20)) AS comment
+        FROM INFORMATION_SCHEMA.TABLES
+       WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW')
+         AND TABLE_SCHEMA NOT IN ('sys', 'INFORMATION_SCHEMA')
+         ${hasKeyword ? "AND TABLE_NAME LIKE @keyword ESCAPE '\\'" : ''}
+       ORDER BY TABLE_SCHEMA, TABLE_NAME
+       OFFSET 0 ROWS FETCH NEXT ${MAX_META_ROWS} ROWS ONLY`);
+    return result.recordset.map((row) => ({ name: String(row.name), comment: row.comment ? String(row.comment) : null }));
+  }
   throw dataQueryFailed(`暂不支持 ${ds.type} 类型的元数据浏览（postgresql 驱动二阶段接入）`);
 };
 
@@ -457,6 +540,42 @@ const listColumns = async (ds, tableName) => {
       await conn.close();
     }
   }
+  if (ds.type === 'sqlserver') {
+    const pool = await sqlServer.acquireSqlServerPool(ds);
+    const schema = parts[0] || 'dbo';
+    const result = await pool
+      .request()
+      .input('schema', schema)
+      .input('tableName', pureName)
+      .query(
+        `SELECT c.COLUMN_NAME AS name, UPPER(c.DATA_TYPE) AS dataType,
+                     c.CHARACTER_MAXIMUM_LENGTH AS charLen, c.NUMERIC_PRECISION AS numPrecision,
+                     c.NUMERIC_SCALE AS numScale, c.IS_NULLABLE AS nullable, ep.comment
+                FROM INFORMATION_SCHEMA.COLUMNS c
+                OUTER APPLY (
+                  SELECT TOP 1 CAST(value AS NVARCHAR(4000)) AS comment
+                    FROM sys.extended_properties
+                   WHERE class = 1
+                     AND major_id = OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME))
+                     AND minor_id = c.ORDINAL_POSITION AND name = 'MS_Description'
+                ) ep
+               WHERE c.TABLE_SCHEMA = @schema AND c.TABLE_NAME = @tableName
+               ORDER BY c.ORDINAL_POSITION`
+      );
+    return result.recordset.map((row) => {
+      let type = String(row.dataType);
+      if (['VARCHAR', 'CHAR', 'NVARCHAR', 'NCHAR'].includes(type) && row.charLen) type = `${type}(${row.charLen})`;
+      else if (['DECIMAL', 'NUMERIC'].includes(type) && row.numPrecision) {
+        type = `${type}(${row.numPrecision},${row.numScale || 0})`;
+      }
+      return {
+        name: String(row.name),
+        type,
+        nullable: String(row.nullable).toUpperCase() === 'YES',
+        comment: row.comment ? String(row.comment) : null,
+      };
+    });
+  }
   throw dataQueryFailed(`暂不支持 ${ds.type} 类型的元数据浏览（postgresql 驱动二阶段接入）`);
 };
 
@@ -473,5 +592,6 @@ module.exports = {
   MAX_META_ROWS,
   MAX_PAGE_SIZE,
   closeOraclePools,
+  closeSqlServerPools: sqlServer.closeSqlServerPools,
   configRef: config,
 };

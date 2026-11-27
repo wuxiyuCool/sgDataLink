@@ -344,6 +344,17 @@ func scanPrimaryKeys(ctx context.Context, db *sql.DB, query string, args []any, 
 // kindOf 把方言原生类型归成三类，供「位点字符串 <-> 绑定值」互转使用。
 func kindOf(dbType, dataType string) ValueKind {
 	t := strings.ToUpper(strings.TrimSpace(dataType))
+	if dbType == TypeSQLServer {
+		switch {
+		case t == "DATE", t == "DATETIME", t == "DATETIME2", t == "SMALLDATETIME", t == "DATETIMEOFFSET", t == "TIME":
+			return KindTime
+		case t == "BIT", t == "TINYINT", t == "SMALLINT", t == "INT", t == "BIGINT",
+			t == "DECIMAL", t == "NUMERIC", t == "FLOAT", t == "REAL", t == "MONEY", t == "SMALLMONEY":
+			return KindNumber
+		default:
+			return KindText
+		}
+	}
 	if dbType == TypeOracle {
 		switch {
 		case strings.HasPrefix(t, "TIMESTAMP"), t == "DATE":

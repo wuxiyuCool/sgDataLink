@@ -60,6 +60,8 @@ func newDialect(ep Endpoint) (dialect, error) {
 		return &mysqlDialect{}, nil
 	case TypeOracle:
 		return &oracleDialect{}, nil
+	case TypeSQLServer:
+		return &sqlServerDialect{}, nil
 	default:
 		return nil, fmt.Errorf("dbio: 不支持的数据库类型 %q", ep.Type)
 	}

@@ -58,7 +58,7 @@ const toInt = (value, fallback = 0) => {
  *   快照保持旧的摘要结构（id / type / database，**绝不含 password**），引擎按 Mock 规格推进进度。
  */
 const EXEC_MODES = ['real', 'simulate'];
-const REAL_SYNC_DRIVERS = ['mysql', 'oracle'];
+const REAL_SYNC_DRIVERS = ['mysql', 'oracle', 'sqlserver'];
 
 /** 纯判定：给定两端数据源记录算出模式（供 resolveExecMode 与 loadEndpoints 共用） */
 const execModeOfDataSources = (sourceDs, targetDs) => {
@@ -69,7 +69,7 @@ const execModeOfDataSources = (sourceDs, targetDs) => {
 };
 
 /**
- * 执行模式判定：只有 mysql 驱动 + 两端类型 ∈ {mysql, oracle} 才是 'real'。
+ * 执行模式判定：只有 mysql 驱动 + 两端类型 ∈ {mysql, oracle, sqlserver} 才是 'real'。
  * @param {string} sourceId 源端数据源 id
  * @param {string} targetId 目标端数据源 id
  * @returns {Promise<'real'|'simulate'>}

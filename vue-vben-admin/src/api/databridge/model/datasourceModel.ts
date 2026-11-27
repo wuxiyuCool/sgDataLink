@@ -1,6 +1,6 @@
 import type { DatabridgePageParams, EnabledStatus } from './commonModel'
 
-export type DatasourceType = 'oracle' | 'mysql' | 'postgresql'
+export type DatasourceType = 'oracle' | 'mysql' | 'postgresql' | 'sqlserver'
 
 export interface Datasource {
   id?: string

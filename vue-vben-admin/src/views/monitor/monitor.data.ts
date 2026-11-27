@@ -87,6 +87,7 @@ export const DATASOURCE_TYPE_CHART_COLORS: Record<DatasourceType, string> = {
   oracle: '#ff4d4f',
   mysql: '#1890ff',
   postgresql: '#52c41a',
+  sqlserver: '#722ed1',
 }
 
 /** 日志级别圆点/文字色（比 Tag 更克制，用于日志流与告警流） */

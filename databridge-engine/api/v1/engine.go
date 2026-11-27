@@ -44,7 +44,7 @@ const (
 // Password 为明文（仅内网进程间传输），引擎侧只用于建连，绝不进日志与回报。
 type EndpointDTO struct {
 	ID       string `json:"id"`
-	Type     string `json:"type" binding:"omitempty,oneof=oracle mysql postgresql"`
+	Type     string `json:"type" binding:"omitempty,oneof=oracle mysql postgresql sqlserver"`
 	Database string `json:"database"`
 
 	Host     string `json:"host,omitempty"`
@@ -170,8 +170,8 @@ func validateRealEndpoint(name string, ep EndpointDTO) error {
 	if strings.TrimSpace(ep.Table) == "" {
 		return fmt.Errorf("%s.table: real 模式下必填", name)
 	}
-	if t := strings.ToLower(strings.TrimSpace(ep.Type)); t != "mysql" && t != "oracle" {
-		return fmt.Errorf("%s.type: real 模式仅支持 mysql / oracle，当前为 %q", name, ep.Type)
+	if t := strings.ToLower(strings.TrimSpace(ep.Type)); t != "mysql" && t != "oracle" && t != "sqlserver" {
+		return fmt.Errorf("%s.type: real 模式仅支持 mysql / oracle / sqlserver，当前为 %q", name, ep.Type)
 	}
 	db := strings.TrimSpace(ep.Database)
 	if strings.EqualFold(ep.Type, "mysql") && db == "" {
@@ -179,6 +179,9 @@ func validateRealEndpoint(name string, ep EndpointDTO) error {
 	}
 	if strings.EqualFold(ep.Type, "oracle") && db == "" {
 		return fmt.Errorf("%s.database: real 模式下 oracle 必须提供 service name", name)
+	}
+	if strings.EqualFold(ep.Type, "sqlserver") && db == "" {
+		return fmt.Errorf("%s.database: real 模式下 sqlserver 必须提供库名", name)
 	}
 	return nil
 }

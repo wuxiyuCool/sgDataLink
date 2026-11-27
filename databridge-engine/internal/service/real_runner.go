@@ -419,9 +419,12 @@ func realEndpoint(e model.Endpoint, fallbackTable string) dbio.Endpoint {
 		Table:    table,
 	}
 	if ep.Port <= 0 {
-		if ep.Type == dbio.TypeOracle {
+		switch ep.Type {
+		case dbio.TypeOracle:
 			ep.Port = defaultOraclePort
-		} else {
+		case dbio.TypeSQLServer:
+			ep.Port = 1433
+		default:
 			ep.Port = defaultMySQLPort
 		}
 	}

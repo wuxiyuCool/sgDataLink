@@ -15,13 +15,14 @@ const dataApiRepository = require('../repositories/dataapi.repository');
 const config = require('../config/config');
 const netProbe = require('../db/netProbe');
 const mysql = require('../db/mysql');
+const sqlServer = require('../db/sqlServer');
 const { paramInvalid, notFound, datasourceReferenced } = require('../utils/bizError');
 
 /** 契约：响应中 password 永远脱敏 */
 const MASKED_PASSWORD = '***';
 
 /** 各类型的默认端口（仅在请求未提供时使用） */
-const DEFAULT_PORTS = { oracle: 1521, mysql: 3306, postgresql: 5432 };
+const DEFAULT_PORTS = { oracle: 1521, mysql: 3306, postgresql: 5432, sqlserver: 1433 };
 
 /** mock 连通测试规则：host 以 10. 开头，或名称含 fail，判定为失败 */
 const UNREACHABLE_HOST_PREFIX = '10.';
@@ -145,14 +146,17 @@ const mockConnect = (connConfig) => {
 
 /**
  * 连通测试分发：
- * - DB_DRIVER=mysql（真实模式）：mysql 类型 → mysql2 真实建连握手；oracle / postgresql → 真实 TCP 探测
- *   （账号校验待二阶段接驱动）。不再使用 mock 规则，真实内网库可正常配置。
+ * - DB_DRIVER=mysql（真实模式）：mysql 类型 → mysql2 真实建连握手；oracle → 真实 TCP 探测
+ *   （账号校验待二阶段接驱动）；sqlserver/inSQL → mssql 真实账号握手。不再使用 mock 规则。
  * - DB_DRIVER=memory（演示模式）：所有类型走 mock 规则（10. 网段 / fail 名必定失败），仅供前端演示。
  */
 const connect = async (connConfig) => {
   if (config.db.driver === 'mysql') {
     if (connConfig.type === 'mysql') {
       return mysql.probeMysqlConnection(connConfig);
+    }
+    if (connConfig.type === 'sqlserver') {
+      return sqlServer.probeSqlServerConnection(connConfig);
     }
     return netProbe.probeTcp({ host: connConfig.host, port: connConfig.port, timeoutMs: 5000 });
   }

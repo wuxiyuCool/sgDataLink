@@ -16,7 +16,7 @@ export interface StatisticsTrendItem {
   failed: number
 }
 
-/** 数据源类型分布项（契约 1.5 datasourceTypes，oracle/mysql/postgresql 恒定输出） */
+/** 数据源类型分布项（契约 1.5 datasourceTypes，已知类型恒定输出） */
 export interface DatasourceTypeCount {
   type: DatasourceType
   count: number
